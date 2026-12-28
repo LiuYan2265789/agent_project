@@ -20,3 +20,20 @@ chroma_tmp_test/
 # 环境变量
 .env
 .env.*
+
+# 副本独立运行产生的数据
+.venv/
+.pytest_cache/
+pytest-cache-files-*/
+.test-tmp*/
+data/uploads/
+data/documents.json
+data/documents.tmp
+
+# Local secrets and transient database files
+.streamlit/secrets.toml
+*.sqlite3-wal
+*.sqlite3-shm
+*.sqlite-journal
+.coverage
+htmlcov/

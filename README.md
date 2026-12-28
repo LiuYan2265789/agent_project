@@ -1,192 +1,137 @@
-# 扫地机器人智能客服 Agent
+# RAG 文档助手与分层记忆系统
 
-一个面向扫地机器人与扫拖一体机器人的智能客服项目。项目基于 LangChain / LangGraph 构建 ReAct Agent，接入通义千问模型，并结合本地 RAG 知识库、实时天气、用户位置和模拟使用记录，为用户提供产品问答、故障排查、维护建议及个性化使用报告。
+面向个人文档问答与连续任务的单人本地应用。基于课程中的扫地机器人客服原型迭代，使用 Streamlit、LangChain `create_agent`、通义千问、Chroma 和 SQLite，实现文档检索、版本管理、工作记忆、长期记忆和历史原文回查。
 
-## 核心能力
+本仓库根目录提供当前文档助手的运行入口。原客服版本可通过 Git 历史查看。
 
-- **专业知识问答**：从本地扫地机器人资料中检索内容，再由模型归纳回答。
-- **故障与维护建议**：覆盖常见故障、选购、维护保养和使用技巧等场景。
-- **天气与环境判断**：查询用户所在城市及实时天气，辅助判断设备使用环境。
-- **个性化使用报告**：读取用户清洁效率、耗材状态和同类对比数据，动态切换报告提示词并生成 Markdown 报告。
-- **流式对话界面**：通过 Streamlit 提供聊天式 Web 页面和逐字输出效果。
-- **工具调用监控**：中间件记录模型与工具的调用过程，日志写入 `logs/`。
-- **知识库增量导入**：支持 PDF、TXT 文档，并使用 MD5 记录避免重复导入同一文件。
+## 初版功能
 
-## 工作流程
-```mermaid
-flowchart LR
-    U[用户] --> UI[Streamlit 聊天界面]
-    UI --> A[ReAct Agent]
-    A <--> LLM[通义千问]
-    A --> RAG[RAG 检索工具]
-    RAG --> DB[(Chroma 向量库)]
-    DB --> DOC[PDF / TXT 知识文档]
-    A --> ENV[天气与位置工具]
-    A --> REPORT[用户报告工具]
-    REPORT --> CSV[CSV 使用记录]
-    REPORT --> MW[动态提示词中间件]
-```
+- 上传可提取文本的 PDF、UTF-8 TXT / Markdown，单文件最大 20 MB。
+- 选择一份或多份文档作为问答范围，支持连续追问、持久保存与恢复对话。
+- 工具直接提供原文证据，回答使用 `[S1]` 等编号；界面可展开原文，PDF 保留真实页码。
+- 全文读取工具支持最多 30000 字符的单篇文档，用于全文总结；超出时明确提示，不使用少量检索片段冒充全文。
+- 完整 SHA-256 指纹跳过同名同内容的重复上传；同名新内容视为新版本。不同文件名视为不同文档。
+- 支持文档删除，并清理关联对话和记忆。文档内容或范围变化时使用独立会话，避免沿用旧版本答案。
+- 工作记忆保存当前任务、约束、笔记；近期对话保留完整原文，长对话触发带逐字引文的结构化摘要，并支持历史原文回查。
+- 长期记忆包括语义、情景和程序性记忆，支持跨会话召回、手动添加、修改与删除。
+- 保存工具耗时、模型调用消息数日志，不记录问题、工具参数和文档正文。
 
+## 启动
 
+先克隆仓库，再进入项目目录：
 
-普通问答会根据需要调用 RAG、天气或位置工具；当 Agent 判断用户需要个人使用报告时，会通过中间件写入报告上下文，将系统提示词切换为报告生成模板，再读取 CSV 中的用户使用记录。
-
-## 技术栈
-
-- Python 3.10+
-- Streamlit
-- LangChain / LangGraph
-- 通义千问（`qwen3-max`）
-- DashScope Embeddings（`text-embedding-v4`）
-- Chroma
-- PyYAML / PyPDF
-
-## 项目结构
-
-```text
-agent_project/
-├── app.py                       # Streamlit 应用入口
-├── agent/
-│   ├── react_agent.py           # Agent 创建与流式执行
-│   ├── tools.py                 # RAG、天气、位置、报告等工具
-│   └── middleware.py            # 工具监控、模型日志、动态提示词
-├── rag/
-│   ├── vector_store.py          # 文档切分、向量化、入库与检索
-│   └── rag_service.py           # 检索增强生成服务
-├── model/
-│   └── factory.py               # 对话模型与嵌入模型工厂
-├── config/
-│   ├── agent.yml                # 用户与外部数据配置
-│   ├── chroma.yml               # Chroma 和文档切分配置
-│   ├── prompt.yml               # 提示词文件路径
-│   └── rag.yml                  # 模型名称配置
-├── prompt/
-│   ├── main_prompt.txt          # 智能客服主提示词
-│   ├── rag_summarize_prompt.txt # RAG 总结提示词
-│   └── report_prompt.txt        # 使用报告提示词
-├── data/
-│   ├── external/records.csv     # 模拟用户使用记录
-│   └── *.pdf / *.txt            # 扫地机器人知识文档
-├── utils/                        # 配置、文件、路径、日志等工具
-└── md5.text                      # 已导入知识文件的 MD5 记录
-```
-
-## 快速开始
-
-### 1. 克隆项目
-
-```bash
+```powershell
 git clone https://github.com/LiuYan2265789/agent_project.git
 cd agent_project
 ```
 
-### 2. 创建虚拟环境
+建议 Python 3.11–3.13。以下命令在仓库根目录运行：
 
-```bash
+`requirements-lock.txt` 保存本次 Windows / Python 3.13 环境的完整版本（含测试依赖），需要复现该环境时可用它替代 `requirements.txt`。
+
+```powershell
 python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m streamlit run app.py --server.address 127.0.0.1
 ```
 
-Windows PowerShell：
+当前对话与摘要模型为 `qwen3.8-flash`，通过百炼 OpenAI 兼容接口接入；嵌入模型为 `text-embedding-v4`，仍使用 DashScope。模型及对话端点可在 `config/rag.yml` 修改。API Key 从 `DASHSCOPE_API_KEY` 环境变量读取，已在 Windows 用户或系统环境变量配置时无需重复设置；项目不自动加载 `.env`。
 
-```powershell
-.\.venv\Scripts\Activate.ps1
-```
+启动后，在左侧选择文件并点击“导入文档”，再选择问答范围。首次体验可手动上传 `data/examples/项目说明.md`：
 
-macOS / Linux：
+- “第一阶段需要完成什么？给出原文依据。”
+- “预计多久完成？”（连续追问）
+- “总结这份文档。”
+- “文档有没有规定项目预算？”（资料不足示例）
 
-```bash
-source .venv/bin/activate
-```
+上传与提问需要有效 API Key，并会产生模型调用用量。查看与编辑本地记忆、恢复对话不需要 Key。
 
-### 3. 安装依赖
+## 分层记忆
 
-项目当前尚未提供锁定版本的依赖文件，可先安装代码实际使用的依赖：
-
-```bash
-pip install streamlit langchain langchain-community langchain-chroma langchain-text-splitters langgraph pyyaml pypdf dashscope
-```
-
-### 4. 配置 DashScope API Key
-
-本项目通过 DashScope 调用通义千问对话模型和嵌入模型。请先在阿里云百炼控制台获取 API Key，然后设置环境变量。
-
-Windows PowerShell：
-
-```powershell
-$env:DASHSCOPE_API_KEY="你的 API Key"
-```
-
-macOS / Linux：
-
-```bash
-export DASHSCOPE_API_KEY="你的 API Key"
-```
-
-请勿将真实 API Key 写入代码或提交到 GitHub。
-
-### 5. 初始化本地知识库
-
-`chroma_db/` 不会提交到 GitHub。首次在新环境克隆项目时，需要先清空仓库中已有的历史导入记录，再重新生成本机向量库：
-
-```bash
-python -c "from pathlib import Path; Path('md5.text').write_text('', encoding='utf-8')"
-python rag/vector_store.py
-```
-
-这一步会读取 `data/` 根目录中的 PDF、TXT 文件，切分文本并调用嵌入模型写入 `chroma_db/`。如果本机已经构建过可用知识库，不要重复清空 `md5.text`。
-
-### 6. 启动应用
-
-```bash
-streamlit run app.py
-```
-
-启动后，浏览器通常会自动打开 `http://localhost:8501`。
-
-## 使用示例
-
-可以在聊天框中尝试：
-
-- `扫地机器人无法自动回充，应该怎么排查？`
-- `家里有宠物，主刷和滤网多久清理一次？`
-- `我所在城市今天的湿度适合使用拖地功能吗？`
-- `生成我的扫地机器人使用报告。`
-
-## 配置说明
-
-| 文件 | 主要配置 | 默认值或用途 |
+| 层级 | 保存内容 | 写入与召回 |
 | --- | --- | --- |
-| `config/rag.yml` | `chat_model_name` | `qwen3-max` |
-| `config/rag.yml` | `embedding_model_name` | `text-embedding-v4` |
-| `config/chroma.yml` | `persist_directory` | 本地向量库目录 `chroma_db` |
-| `config/chroma.yml` | `k` | 每次检索返回 3 个文本片段 |
-| `config/chroma.yml` | `chunk_size` / `chunk_overlap` | 文档分块大小 200、重叠 20 |
-| `config/agent.yml` | `external_data_path` | 模拟用户记录 CSV 路径 |
-| `config/agent.yml` | `user_id` | 演示环境可随机取得的用户 ID |
-| `config/prompt.yml` | 提示词路径 | 主问答、RAG 总结和报告提示词 |
+| 工作记忆 | 当前任务、最多 10 条约束、工作笔记、近期原文和结构化摘要 | 按会话隔离，界面可编辑，Agent 可更新状态及回查历史 |
+| 语义记忆 | 用户背景、事实与偏好 | 明确“请记住……”或手动保存；同类型同名标题更新已有条目 |
+| 情景记忆 | 历史任务、执行工具、使用资料、生成答复和发生时间 | 答复完成后自动记录，可关闭；支持查询过去做过什么 |
+| 程序性记忆 | 用户指定的总结格式或处理流程 | 明确要求或手动保存；作为任务参考，不修改应用代码或系统规则 |
 
-修改配置文件后，重新启动应用即可使新配置生效。修改知识文档后，还需要重新运行 `python rag/vector_store.py` 完成增量导入。
+所有记忆存放在 `data/memory.sqlite3`。打开应用后可在侧栏恢复当前文档范围内的对话、编辑工作记忆，在“长期记忆”标签页查看、添加、修改或删除记忆。开启新对话会重置工作状态，保留长期记忆。
 
-## 添加或重建知识库
+体验示例：
 
-### 添加新资料
+1. 输入“请记住我喜欢简洁的中文回答”。
+2. 开启新对话，询问“我的回答偏好是什么？”。
+3. 完成一次文档总结，开启同一文档范围的新对话，询问“上次总结了什么？”。
+4. 手动保存一条程序性记忆，例如“论文总结流程：依次整理问题、方法、实验和局限”。
 
-1. 将 UTF-8 编码的 `.txt` 文件或 `.pdf` 文件放入 `data/` 根目录。
-2. 运行 `python rag/vector_store.py`。
-3. 程序会计算文件 MD5；已经导入过且内容未变化的文件会自动跳过。
+回答前自动召回最多 5 条相关记忆，工具可补充检索；默认预览每条 1200 字符，返回 `next_offset` 标记未读部分。`read_memory` 可以按每页 3000 字符继续读取，整轮最多 8 个记忆引用页。情景记忆保留 `source_turn_id`，可以进一步读取当时的完整问答。召回使用本地英文词 / 中文二元词匹配，结合重要程度与时间衰减排序；当前不使用向量语义检索。语义记忆指所保存的信息类型，不代表检索算法使用向量。
 
-### 完全重建
+工作记忆采用“近期原文 + 结构化摘要 + 原文回查”，不再按每条前 240 字截取。短对话直接提供全部历史原文；达到长对话阈值后，保留最近的完整轮次，较早消息完整分段后交给摘要模型。摘要包含任务、约束、历史陈述、决定、更正、待确认事项和下一步，每条都有真实轮次 ID、说话人和逐字引文。程序检查 JSON 结构、引文存在性及输入片段是否都有记录，但这不能证明每条事实都被完整保留或摘要推论一定正确。
 
-需要清理旧分片或重新调整切分参数时，删除本地 `chroma_db/`，清空 `md5.text`，再运行知识库初始化命令。执行前请确认不再需要原有的本地向量数据。
+`config/memory.yml` 当前使用保守 token 估算（每字符约一个 token，不是模型精确分词）：12000 触发整理，近期原文软预算 6000，摘要上下文预算 6000，每批摘要输入预算 16000。最新完整一轮即使超过近期软预算也会保留。待整理新增内容不足 4000 时继续带原文，避免每轮都调用摘要模型。任务、约束与笔记始终单独保留。
 
-## 数据与外部服务说明
+摘要分批缓存到 SQLite 的 `summary_chunks`，只处理新增原文，不反复生成“摘要的摘要”。同一批输入再次使用时复用缓存；原文改变后摘要键失效。摘要失败不覆盖有效缓存，不把固定截取作为替代；缺口会明确告知模型及用户。摘要条目超过上下文预算时只选择完整条目，标记未纳入数量，全部原始对话与已生成摘要仍保存在数据库中。
 
-- `data/external/records.csv` 是用于演示报告功能的模拟数据，不代表真实用户数据。
-- `get_user_id` 当前会从 `config/agent.yml` 的示例 ID 中随机选择一个，属于演示实现。
-- 用户城市通过 `ip-api.com` 获取，天气通过 `wttr.in` 获取；相关功能需要网络连接，第三方服务不可用时会返回降级提示。
-- 对话和向量化均会调用 DashScope，因此运行和构建知识库可能产生相应的 API 用量。
-- 运行日志保存在 `logs/`，本地向量数据保存在 `chroma_db/`；这两个目录都已被 Git 忽略。
+Agent 可用 `search_history` 搜索完整历史，命中预览会指明只是一部分；用 `read_history(turn_id, offset)` 按每页 6000 字符读取，支持读取后续页面，整轮最多 8 页。历史读取同样检查文档版本范围。数据库升级保留旧对话，新摘要从原始问答重新生成；旧截取摘录不作为新策略的输入。
 
-## GitHub
+文档引用使用 `[S1]`，长期记忆引用使用 `[M1]`，历史原文引用使用 `[H1]`，分别检查编号是否来自本轮。记忆不能替代当前文档证据；情景记录注明“已生成答复，未经用户确认”。关联文档版本变化时，对应记忆不再召回；删除文档会清理关联会话、摘要和记忆。删除单条长期记忆不会抹去来源对话中的原话，可另行删除对应对话。
 
-项目地址：[LiuYan2265789/agent_project](https://github.com/LiuYan2265789/agent_project)
+## 结构与数据流
+
+```text
+app.py                  Streamlit 上传、管理、问答与原文展示
+agent/react_agent.py    create_agent、分层记忆上下文、引用编号存在性检查
+agent/tools.py          列出文档、检索原文、读取全文
+agent/middleware.py     工具耗时与模型调用日志
+rag/vector_store.py     文件版本、原文、分块、Chroma、元数据范围过滤
+rag/rag_service.py      向工具提供原文证据
+model/factory.py        延迟创建云端对话与嵌入模型
+memory/store.py         SQLite 会话、工作状态、三类长期记忆及本地召回
+memory/working.py       近期原文、分批摘要缓存与上下文选择
+memory/summarizer.py    模型结构化摘要、逐字引文与覆盖校验
+memory/history.py       完整历史搜索、分页读取和历史引用
+memory/tools.py         记忆检索、全文读取、明确请求写入与工作状态更新
+config/                 模型、分块和数据路径配置
+prompt/                 文档助手提示词
+tests/                  不调用付费接口的自动化测试
+data/examples/          可上传的虚构示例
+scripts/check_summary.py  显式启用的真实摘要检查，仅提交脚本内虚构数据
+```
+
+导入链路：上传 → 解析 → 分块 → 嵌入 → Chroma → 切换文档版本清单。
+
+问答链路：读取工作状态 → 必要时生成并缓存历史摘要 → 召回长期记忆 → Agent 选择文档 / 记忆 / 历史原文工具 → 模型回答 → 校验三类引用 → 保存对话与工作状态 → 记录情景记忆。
+
+`data/uploads/`、`data/documents.json`、`data/memory.sqlite3`、`chroma_db/` 和 `logs/` 都在运行时写入当前项目目录，并被 Git 忽略。仓库只提供虚构演示文档，不包含私人上传资料、对话数据库或本地索引。清单记录文件版本与分片 ID；更新成功后清理旧版本。异常中断下的索引修复和多进程并发尚未实现。
+
+## 验证
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+.\.venv\Scripts\python.exe -m pytest -q
+```
+
+测试使用本地确定性嵌入和模拟对话模型，验证真实 Chroma 的新增、更新、范围过滤、删除，及 Agent 的工具调用和历史传递；不代表云端模型回答质量通过评测。
+
+发布检查（Windows / Python 3.13）：40 项离线测试通过，`pip check` 无依赖冲突，完整依赖版本已写入 `requirements-lock.txt`。覆盖摘要输入不丢字符、末尾信息、缓存复用、错误引文与覆盖不足的回退、更正出处、历史分页与版本隔离、旧数据库升级、预算缺口提示及界面展示。
+
+另完成一组真实 `qwen3.8-flash` 摘要检查：虚构样例中，长消息末尾的中文 / 字数 / 币种要求、预算旧值与新值、更正类型及原文引文检查均通过。这仅是小样例检查，不代表摘要无损或整体文档问答质量达标。未提交私人文档，未调用真实嵌入服务。
+
+可显式重跑真实检查（会产生 API 用量）：
+
+```powershell
+.\.venv\Scripts\python.exe scripts/check_summary.py --live
+```
+
+为兼容当前配置的 `qwen3.8-flash`，对话与摘要使用 `langchain-openai` 连接百炼兼容接口，修复旧 `ChatTongyi` 纯文本端点调用多模态模型时的 `url error`。[阿里云官方错误说明](https://help.aliyun.com/zh/model-studio/error-code/)。嵌入集成仍有一条 `langchain-community` 弃用提示。
+
+## 边界与后续工作
+
+- 当前仅供个人在本机单进程使用，无登录、权限隔离或多人部署能力。
+- 原文、对话、记忆和向量库保存在本地，但默认云端嵌入会接收文档文本，生成模型会接收问题、工作上下文、召回记忆和相关原文；触发长对话摘要时，会将待整理的完整历史分批发送到模型。这不是完全离线方案，不要提交私有数据到 Git。
+- 摘要仍是有损生成，不保证完整或无幻觉；原文锚点、缺口提示和历史回查用于降低风险。尚未自动核验摘要结论是否被引文充分支持。
+- 本地关键词召回可能漏掉同义表达，尚未自动抽取全部用户事实，仍需建立记忆检索与长对话评测集。
+- 初版等待完整回答后展示，不使用人为逐字延迟；Token 流式展示后续完善。
+- 仅校验引用编号来自本轮工具结果，尚未自动核验每条结论是否由引用支持。检索结果无相似度阈值，资料充分性仍主要依赖提示词，需要人工核对。
+- 未支持扫描件 OCR、Word、复杂表格解析、长文分层摘要和跨文档对照。
+- 后续优先建立人工标注问答集，测量检索命中、回答依据、延迟与用量，再比较检索优化方案。

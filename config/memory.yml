@@ -1,0 +1,7 @@
+# token 计数使用每字符约一个 token 的保守估算，并非模型精确分词。
+summary_trigger_tokens: 12000
+recent_tokens: 6000
+summary_context_tokens: 6000
+summary_input_tokens: 16000
+source_piece_chars: 6000
+summary_batch_min_tokens: 4000
